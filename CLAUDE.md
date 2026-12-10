@@ -56,6 +56,7 @@ scripts/
 patches/musetalk_rtdub.patch  applied to MuseTalk @ c7513c2 by setup_musetalk.sh:
                   UNet weights load to CPU first (4 GB GPUs); parsing_mode lips / lips_wide
 tests/test_timing.py  audio/video length stays in sync (no GPU needed)
+README.md             GitHub front page (overview); detailed setup is in docs/SETUP.md
 data/input/   phd_application _record.mp4 (2 min, English, 464x832 60fps, frontal face, full beard)
               test_15s.mp4 (speech tests), test_5s.mp4 (25 fps, lip-sync test)
 data/reference/my_voice.wav   12 s voice-clone sample (24 kHz mono)

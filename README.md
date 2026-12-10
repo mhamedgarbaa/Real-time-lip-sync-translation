@@ -1,233 +1,179 @@
-# rt-dub: real-time meeting translation with lip sync (open source)
+# Real-Time Lip-Sync Translation
 
-You speak Arabic (any dialect) in a meeting. Others hear you in another language,
-in your own voice, and see your lips move with the new words.
+**Speak your language in a video meeting. Everyone else hears you in theirs — in your own voice, with your lips moving to the new words.**
 
-This is **Phase 0: the offline prototype.** It dubs a recorded clip end to end so you
-can choose models and measure latency before building the real-time version.
+Live speech translation already exists in Meet and Zoom, but the voice and the face don't match: people
+hear French while watching you speak English. This project closes that gap. It translates what you say,
+speaks it in a clone of your voice, and redraws only your mouth on your real video so it matches the
+translated speech.
 
+Everything runs on **open-source models** that you can host yourself, from a 4 GB laptop GPU (offline
+tests) to a single cloud GPU (real time).
+
+> **Status: Phase 0 — working offline prototype.** The full pipeline runs end to end on a recorded clip.
+> The real-time version is the next milestone. See [Roadmap](#roadmap).
+
+---
+
+## How it works
+
+```mermaid
+flowchart LR
+    A[Your voice] --> B[Speech detection<br/>Silero VAD]
+    B --> C[Transcription<br/>Whisper]
+    C --> D[Translation<br/>Qwen3 / Marian]
+    D --> E[Your cloned voice<br/>Qwen3-TTS]
+    E --> F[Timing<br/>fit to your speech]
+    V[Your video] --> G
+    F --> G[Lip sync<br/>MuseTalk + rt-dub patch]
+    G --> H[Translated video]
 ```
-mic/video file ─► Silero VAD ─► ASR ─► LLM translation ─► Qwen3-TTS (your voice)
-                                                               │
-video ─► 25 fps ─► extend to dubbed length ─► MuseTalk 1.5 ◄───┘ ─► final.mp4
-```
+
+1. **Speech detection** splits your speech into phrases.
+2. **Transcription** turns each phrase into text.
+3. **Translation** translates phrase by phrase, keeping the previous sentences as context.
+4. **Voice cloning** speaks the translation in your voice, from a 10-second sample.
+5. **Timing** places each translated phrase where you said the original. If it runs longer, it's sped up
+   slightly or the video holds a frame, so audio and video never drift apart.
+6. **Lip sync** regenerates the mouth area of every frame to match the new audio, and blends it back
+   into your real video.
+
+## What makes it different
+
+- **Your real face, not an avatar.** Only the mouth changes; your expressions, gestures and background stay real.
+- **Your own voice** in the target language.
+- **Self-hostable and open source.** No per-minute API fees: about **$0.013 per minute** on one cloud
+  GPU, versus several dollars per minute for hosted lip-sync APIs.
+- **Built for meetings.** The goal is a virtual camera and microphone that work in Zoom, Meet and Teams.
+
+## Results so far
+
+| Stage | Laptop (RTX 3050, 4 GB) |
+|---|---|
+| Speech detection, transcription, translation, voice clone | ✅ working |
+| Lip sync (MuseTalk, fp16) | ✅ working — about 2 min per 5 s of video (offline only on this GPU) |
+
+Improvements made to MuseTalk (in [`patches/musetalk_rtdub.patch`](patches/musetalk_rtdub.patch)):
+
+- **`lips` blending mode** — replaces only the mouth and keeps your real beard, chin and cheeks.
+  MuseTalk's default (`jaw`) repaints the whole lower face and blurs facial hair. Compared side by side
+  on the same clip, `lips` was clearly closest to the original.
+- **Face-box stabilisation** (`smooth_window`, `fixed_bbox`) — the detected face box was changing size
+  by up to ~30% between frames, which makes the mouth shake and "breathe". The box is now smoothed and
+  kept at a constant size.
+- **Low-memory loading** — model weights load into RAM before the GPU, so lip sync fits on a 4 GB card.
+
+Known limits today: the mouth is softer than the rest of the face (MuseTalk works at 256×256), and
+personal details inside the mouth, such as braces, are not reproduced.
+
+## Models
 
 | Stage | Model | License |
 |---|---|---|
-| VAD | Silero VAD | MIT |
-| ASR | Cohere Transcribe Arabic (default) / Whisper large-v3 | check model card / MIT |
-| Translation | Qwen3-8B via vLLM | Apache 2.0 |
-| TTS | Qwen3-TTS 1.7B Base (voice clone) | Apache 2.0 |
-| Lip sync | MuseTalk 1.5 | MIT |
+| Speech detection | [Silero VAD](https://github.com/snakers4/silero-vad) | MIT |
+| Transcription | [Whisper](https://github.com/openai/whisper) via [faster-whisper](https://github.com/SYSTRAN/faster-whisper) | MIT |
+| Translation | [Qwen3](https://github.com/QwenLM/Qwen3) via Ollama, or [Marian / opus-mt](https://huggingface.co/Helsinki-NLP) | Apache 2.0 / CC-BY 4.0 |
+| Voice cloning | [Qwen3-TTS](https://github.com/QwenLM/Qwen3-TTS) | Apache 2.0 |
+| Lip sync | [MuseTalk 1.5](https://github.com/TMElyralab/MuseTalk) | MIT |
 
-> Qwen3-TTS speaks Chinese, English, Japanese, Korean, German, French, Russian,
-> Portuguese, Spanish and Italian. It does **not** output Arabic, so this setup covers
-> Arabic → those languages.
+Qwen3-TTS currently speaks 10 languages (English, French, German, Spanish, Italian, Portuguese, Russian,
+Chinese, Japanese, Korean). Check each model's license before commercial use.
 
-## Hardware
+## Quick start
 
-One NVIDIA GPU with 24 GB (RTX 3090/4090, A10G, L4) runs everything. For 12–16 GB, use
-`Qwen/Qwen3-TTS-12Hz-0.6B-Base` and a 4B LLM, or run the LLM on another machine.
-Linux or WSL2 recommended. Needs `ffmpeg` and `conda`.
+> Full instructions, including Windows and AWS, are in **[docs/SETUP.md](docs/SETUP.md)**.
 
-### Running on a 4 GB GPU (RTX 3050 laptop)
-
-Use `config_4gb.yaml`: Whisper large-v3-turbo (int8), Qwen3-4B on the **CPU** through Ollama,
-Qwen3-TTS 0.6B, MuseTalk in fp16 with a small batch. Only one model sits on the GPU at a time.
+**Requirements:** an NVIDIA GPU (4 GB for offline tests, 16–24 GB for real time), FFmpeg, Conda, and
+[Ollama](https://ollama.com) if you use Qwen3 for translation.
 
 ```bash
-ollama pull qwen3:4b          # instead of scripts/start_llm.sh
-python scripts/dub_offline.py data/input/test.mp4 --config config_4gb.yaml --out outputs/run1
-```
+git clone https://github.com/mhamedgarbaa/Real-time-lip-sync-translation.git
+cd Real-time-lip-sync-translation
 
-Expect the lip-sync step to be slow (minutes for a short clip). That's fine for Phase 0.
-**Real time won't run on 4 GB.** For Phases 2+, rent a cloud GPU by the hour and run the
-same open-source models there (see "Cloud GPU mode" in the roadmap).
-
-## Testing each stage (start here)
-
-`scripts/smoke_test.py` runs every stage on its own and prints PASS/FAIL, time and GPU memory.
-Record yourself talking for 10–20 s; the same recording is used as your voice-clone sample.
-
-**On your Windows laptop (RTX 3050, native, no WSL needed for stages 1–5)**
-
-1. Install: [Miniconda](https://docs.anaconda.com/miniconda/), FFmpeg (`winget install Gyan.FFmpeg`),
-   [Ollama for Windows](https://ollama.com/download), Git.
-2. In *Anaconda Prompt*, from the `rt-dub` folder:
-   ```bat
-   conda create -n rtdub python=3.12 -y
-   conda activate rtdub
-   :: CUDA build of PyTorch first: copy the exact command from https://pytorch.org/get-started/locally/
-   pip install torch torchaudio --index-url https://download.pytorch.org/whl/cu126
-   pip install -r requirements.txt
-   ollama pull qwen3:4b
-   ```
-3. Run the stages without lip sync first:
-   ```bat
-   python scripts\smoke_test.py --audio C:\path\to\me.m4a --config config_4gb.yaml --stages env vad asr translate tts
-   ```
-   Listen to `outputs\smoke\tts_out.wav`: it should be your voice speaking the translation.
-4. Lip sync: install MuseTalk in its own env using the **Windows** steps in its README
-   (Python 3.10, `download_weights.bat`), then in `config_4gb.yaml` set
-   `musetalk_dir` to the MuseTalk folder and `musetalk_python` to
-   `C:\Users\<you>\miniconda3\envs\MuseTalk\python.exe`. Then:
-   ```bat
-   python scripts\smoke_test.py --audio me.m4a --video me_5s.mp4 --config config_4gb.yaml
-   ```
-   Use a **5-second** face clip: on 4 GB this step takes minutes.
-
-If a package won't install on Windows (most likely `qwen-tts` or MuseTalk's `mmcv`), use WSL2 (Ubuntu)
-and the Linux steps below; the code is the same.
-
-## Setup (3 environments)
-
-```bash
-# 1. main env
+# main environment (install the CUDA build of PyTorch first: https://pytorch.org/get-started/locally/)
 conda create -n rtdub python=3.12 -y && conda activate rtdub
+pip install torch torchaudio
 pip install -r requirements.txt
-pip install flash-attn --no-build-isolation      # optional; else set tts.attn_implementation: sdpa
 
-# 2. LLM server env
-conda create -n vllm python=3.12 -y && conda activate vllm
-pip install vllm
-bash scripts/start_llm.sh                        # leave running; serves on :8000
-
-# 3. MuseTalk env (old torch pins, kept separate)
-bash scripts/setup_musetalk.sh                   # clones to ../MuseTalk, downloads weights
+# MuseTalk in its own environment, with the rt-dub patch (Linux)
+bash scripts/setup_musetalk.sh
 ```
 
-Then edit `config.yaml`: set `lipsync.musetalk_python` to the path the setup script printed,
-and choose `target_language`.
+Add your own files (they are git-ignored and never uploaded):
 
-## Prepare your data
+```
+data/reference/my_voice.wav   10–15 s of you speaking clearly (voice sample)
+data/input/test_15s.mp4       a short clip of you talking, face to camera
+data/input/test_5s.mp4        a 5 s clip for the lip-sync test
+```
 
-| File | What |
-|---|---|
-| `data/reference/my_voice.wav` | 5–15 s of you speaking clearly, no music/echo. Used to clone your voice. |
-| `data/input/*.mp4` | A test clip: you speaking Arabic, face to camera, steady light, 15–60 s. |
-| `data/bench/clipNN.wav` + `clipNN.txt` | 20–30 short clips + correct transcripts, for the ASR benchmark. |
-
-## Run
+Run each stage and get a PASS/FAIL report:
 
 ```bash
-conda activate rtdub
-
-# 1. Pick the ASR model on YOUR dialect
-python scripts/benchmark_asr.py --backends cohere whisper
-
-# 2. Audio only first (fast check of ASR + translation + voice)
-python scripts/dub_offline.py data/input/test.mp4 --out outputs/run1 --skip-lipsync
-
-# 3. Full pipeline with lip sync
-python scripts/dub_offline.py data/input/test.mp4 --out outputs/run1
-
-# Sanity test of the timing logic (no GPU needed)
-python tests/test_timing.py
+python scripts/smoke_test.py --audio data/input/test_15s.mp4 --video data/input/test_5s.mp4 --config config_en.yaml
 ```
 
-Outputs in `outputs/run1/`: `final.mp4`, `dubbed_audio.wav`, `transcript.json`
-(every phrase with its translation, duration and speed-up), `timings.json` (seconds per stage).
+Dub a full clip:
 
-## How timing works (`rtdub/timing.py`)
+```bash
+python scripts/dub_offline.py data/input/test_15s.mp4 --config config_en.yaml --out outputs/run1
+```
 
-Translated speech is rarely the same length as the original. For each phrase:
+Compare lip-sync settings side by side:
 
-1. Start the translation where the original phrase started.
-2. If it would run into the next phrase, speed it up (max `timing.max_speedup`, default 1.25×).
-3. If it still doesn't fit, push later phrases back and **hold video frames** so the
-   video stays exactly as long as the audio. MuseTalk then redraws the mouth on those frames.
+```bash
+python scripts/tune_lipsync.py --config config_en.yaml --presets jaw_default lips lips_smooth5
+```
 
-`duration_ratio_mean` in `timings.json` tells you how much longer the translation tends to be.
-If it's well above 1.2, tighten the "keep it short" instruction in `rtdub/translate.py`.
+### Configurations
 
-## What to check in Phase 0 (exit criteria)
+| File | For |
+|---|---|
+| `config_en.yaml` | 4 GB laptop GPU, English → French |
+| `config_16gb.yaml` | Cloud GPU (AWS g6.xlarge / g4dn.xlarge), larger models |
+| `config_4gb.yaml`, `config.yaml` | Arabic source language (small / large GPU) |
 
-- [ ] ASR WER on your own clips is acceptable (aim below ~25% for dialect speech)
-- [ ] Translations are correct and roughly as short as the source
-- [ ] Cloned voice sounds like you in the target language
-- [ ] Lips in `final.mp4` match the new audio; try `lipsync.bbox_shift` (−7…+7) if the mouth opens too much or too little
-- [ ] Per-phrase stage times in `timings.json` add up to roughly 2 s (ASR + LLM + TTS first audio)
+## Project structure
+
+```
+rtdub/                 pipeline modules: vad, asr, translate, tts, timing, lipsync
+scripts/
+  smoke_test.py        test each stage separately (PASS/FAIL, time, GPU memory)
+  dub_offline.py       full pipeline on a recorded clip
+  tune_lipsync.py      compare lip-sync settings in one image
+  benchmark_asr.py     transcription accuracy on your own recordings
+  setup_aws.sh         one-command setup for an AWS GPU instance
+  setup_musetalk.sh    MuseTalk install + patch + weights
+patches/               rt-dub changes to MuseTalk
+tests/                 tests that run without a GPU
+docs/SETUP.md          detailed setup: Windows, low-memory GPUs, AWS
+```
 
 ## Roadmap
 
-| Phase | Goal | Key work |
-|---|---|---|
-| **0 (this)** | Offline dub of a clip | model choice, quality, latency per stage |
-| 1 | Streaming audio | Pipecat pipeline: mic → VAD → ASR → LLM → TTS → virtual mic |
-| 2 | Real-time lip sync | webcam ring buffer, MuseTalk as a server with cached face latents (`scripts.realtime_inference`), virtual camera via `pyvirtualcam` |
-| 3 | Timing in real time | live version of `timing.py`: hold/idle frames, drop silent frames, closed mouth when silent |
-| 4 | Quality | mask feathering, color match, GFPGAN, head-turn fallback |
-| 5 | Product | tray app, language picker, passthrough toggle, "AI-translated" label |
-
-### Cloud GPU mode (for real time on a small laptop)
-
-```
-laptop: webcam + mic ──WebRTC──► rented GPU (24 GB): VAD → ASR → LLM → TTS → MuseTalk
-laptop: virtual cam + virtual mic ◄──WebRTC── lip-synced video + translated audio
-```
-
-The laptop only captures and displays. Network adds roughly 50–150 ms, which is small next to
-the ~2 s translation delay. Pick a GPU region close to you (for Tunisia, a European datacenter).
-Use a provider with per-second or per-hour billing and stop the machine after each session.
-
-## Running on AWS (with credits)
-
-**Once, before anything else**
-1. Service Quotas → Amazon EC2 → in your region, request **8** for both
-   "Running On-Demand G and VT instances" and "All G and VT Spot Instance Requests".
-   New accounts start at 0. Approval can take a day.
-2. Billing → Budgets → create a budget with alerts at $25 / $50 / $75.
-3. EC2 → Key pairs → create `rtdub-key` and download the `.pem` file.
-
-**Launch**
-- AMI: *Deep Learning Base OSS Nvidia Driver GPU AMI (Ubuntu 22.04)*
-- Type: `g6.xlarge` (L4 24 GB, recommended) or `g4dn.xlarge` (T4 16 GB, cheaper)
-- Storage: 100 GB gp3
-- Security group: SSH (port 22) from **My IP** only
-- Spot for development (Advanced details → Purchasing option → Spot), on-demand for demos
-
-**Set up (one time, ~30–40 min).** From **PowerShell** on your Windows laptop:
-```powershell
-# 1. key permissions (Windows OpenSSH refuses keys that other users can read)
-icacls "$HOME\Downloads\rtdub-key.pem" /inheritance:r /grant:r "$($env:USERNAME):R"
-
-# 2. pack the project (code + test clips + voice sample, without outputs)
-cd C:\Users\mhame\projects\lips_sync_translated_live
-tar -a -c -f rt-dub.zip --exclude=outputs --exclude=__pycache__ --exclude=.deepeval rt-dub
-
-# 3. upload and connect (replace <IP> with the instance's Public IPv4 address)
-scp -i "$HOME\Downloads\rtdub-key.pem" rt-dub.zip ubuntu@<IP>:~
-ssh -i "$HOME\Downloads\rtdub-key.pem" ubuntu@<IP>
-```
-Then **on the instance**:
-```bash
-sudo apt-get install -y unzip && unzip -q rt-dub.zip && cd rt-dub
-tmux new -s setup                 # keeps running if SSH drops; reattach: tmux attach -t setup
-bash scripts/setup_aws.sh         # installs everything, incl. MuseTalk + the rt-dub patch
-```
-
-**Each session**
-```bash
-# on the instance
-conda activate rtdub && cd ~/rt-dub
-python scripts/smoke_test.py --audio data/input/test_15s.mp4 --video data/input/test_5s.mp4 --config config_16gb.yaml
-python scripts/dub_offline.py data/input/test_15s.mp4 --config config_16gb.yaml --out outputs/run1
-exit
-```
-```powershell
-# back on the laptop: download results
-scp -i "$HOME\Downloads\rtdub-key.pem" ubuntu@<IP>:~/rt-dub/outputs/run1/final.mp4 .
-scp -i "$HOME\Downloads\rtdub-key.pem" ubuntu@<IP>:~/rt-dub/outputs/smoke/lipsync_out.mp4 .
-```
-Then **stop** the instance in the EC2 console (not terminate, or you lose the setup).
-The public IP changes after each stop/start.
-
-**Safety net:** `setup_aws.sh` installs an auto-stop that shuts the instance down after
-30 minutes with no SSH session and an idle GPU. Change it with
-`sudo IDLE_MINUTES=60 bash scripts/install_autostop.sh`. While a long job runs with no SSH
-open, GPU use keeps it alive.
+- [x] **Phase 0** — offline pipeline, per-stage tests, lip-sync quality tuning
+- [ ] Run on a cloud GPU (AWS) — setup scripts ready
+- [ ] Better lip-sync quality — colour matching, head-turn fallback, mouth restoration (GFPGAN),
+      1080p input, and **training MuseTalk on each user's own face**
+- [ ] **Phase 1** — streaming audio: live translation to a virtual microphone
+- [ ] **Phase 2** — real-time lip sync to a virtual camera
+- [ ] Multilingual voice (more TTS languages, Arabic output), automatic language detection
+- [ ] **Product** — desktop app for Zoom / Meet / Teams, accounts, billing
 
 ## Responsible use
 
-Clone only your own voice and face. Tell participants the stream is AI-translated
-(Phase 5 adds an on-screen label), and check your meeting platform's and employer's rules.
+This project generates a realistic copy of a person's face and voice. Use it only with **your own**
+face and voice, or with the explicit consent of the person shown. When used in a meeting, tell the
+other participants that the video and audio are AI-translated; a visible label is planned for the
+product. Do not use it to impersonate anyone.
+
+## Acknowledgements
+
+Built on the work of the teams behind [MuseTalk](https://github.com/TMElyralab/MuseTalk) (Tencent Lyra
+Lab), [Qwen3 and Qwen3-TTS](https://github.com/QwenLM) (Alibaba), [Whisper](https://github.com/openai/whisper)
+(OpenAI), [faster-whisper](https://github.com/SYSTRAN/faster-whisper),
+[Silero VAD](https://github.com/snakers4/silero-vad) and [Helsinki-NLP opus-mt](https://huggingface.co/Helsinki-NLP).
+
+---
+
+Author: [Mhamed Garbaa](https://github.com/mhamedgarbaa)
