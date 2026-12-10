@@ -1,0 +1,44 @@
+# rt-dub Phase 0 configuration
+# Every model here is open source. Check each license before commercial use.
+
+source_language: ar          # language you speak
+target_language: English     # Qwen3-TTS name: English, French, German, Spanish, Italian, Portuguese, Russian, Chinese, Japanese, Korean
+
+device: cuda:0
+
+vad:
+  min_silence_ms: 400        # pause that ends a phrase
+  max_segment_s: 12          # force-split long phrases
+  speech_pad_ms: 80
+
+asr:
+  backend: cohere            # cohere | whisper
+  cohere_model: CohereLabs/cohere-transcribe-arabic-07-2026
+  whisper_model: large-v3    # faster-whisper model name
+  whisper_compute_type: float16
+
+translation:
+  # Any OpenAI-compatible server. Start one with scripts/start_llm.sh (vLLM).
+  base_url: http://localhost:8000/v1
+  api_key: EMPTY
+  model: Qwen/Qwen3-8B
+  context_sentences: 3       # previous sentences passed as context
+  temperature: 0.2
+
+tts:
+  model: Qwen/Qwen3-TTS-12Hz-1.7B-Base
+  reference_audio: data/reference/my_voice.wav   # 5-15 s of clean speech, your voice
+  reference_text: ""         # transcript of reference audio; leave empty for x-vector-only mode
+  attn_implementation: flash_attention_2         # set to sdpa if flash-attn isn't installed
+
+timing:
+  max_speedup: 1.25          # max time-compression of a translated phrase before it gets pushed later
+  sample_rate: 24000
+
+lipsync:
+  musetalk_dir: ../MuseTalk                      # path to cloned MuseTalk repo
+  musetalk_python: ~/miniconda3/envs/MuseTalk/bin/python
+  version: v15
+  fps: 25
+  bbox_shift: 0
+  ffmpeg_path: ""            # folder that holds ffmpeg; empty = use PATH

@@ -1,0 +1,24 @@
+# Generated results and caches
+outputs/
+__pycache__/
+*.pyc
+.deepeval/
+*.pkl
+
+# Personal data: face videos and voice samples can be used to clone you.
+# Keep them on your own machine; the folders stay (via .gitkeep).
+data/input/*
+data/reference/*
+data/bench/*
+!data/*/.gitkeep
+
+# Never commit keys or secrets
+*.pem
+.env
+*.key
+
+# Large model files (downloaded by the setup scripts)
+*.pth
+*.bin
+*.safetensors
+*.pt

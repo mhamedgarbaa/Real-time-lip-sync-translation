@@ -1,0 +1,59 @@
+# Cloud GPU profile: AWS g6.xlarge (L4 24 GB) or g4dn.xlarge (T4 16 GB). English -> French.
+#   python scripts/smoke_test.py --audio data/input/test_15s.mp4 --video data/input/test_5s.mp4 --config config_16gb.yaml
+#   python scripts/dub_offline.py data/input/test_15s.mp4 --config config_16gb.yaml --out outputs/run1
+# Same pipeline as config_en.yaml (laptop), with the larger models the cloud GPU can hold.
+# Change target_language to any Qwen3-TTS language: English, French, German, Spanish,
+# Italian, Portuguese, Russian, Chinese, Japanese, Korean.
+
+source_language: en
+target_language: French
+device: cuda:0
+
+vad:
+  min_silence_ms: 400
+  max_segment_s: 12
+  speech_pad_ms: 80
+
+asr:
+  backend: whisper
+  cohere_model: CohereLabs/cohere-transcribe-arabic-07-2026   # for Arabic input: backend: cohere
+  whisper_model: large-v3-turbo          # more accurate than "small" on names and places
+  whisper_compute_type: float16
+
+translation:
+  backend: llm                           # Qwen3 via Ollama (installed by setup_aws.sh). marian = small fallback
+  marian_model: ""
+  base_url: http://localhost:11434/v1
+  api_key: ollama
+  model: qwen3:4b                        # on the L4 you can try qwen3:8b (ollama pull qwen3:8b)
+  no_think_tag: true
+  context_sentences: 3
+  temperature: 0.2
+
+tts:
+  model: Qwen/Qwen3-TTS-12Hz-1.7B-Base   # bigger, better voice clone than the laptop's 0.6B
+  reference_audio: data/reference/my_voice.wav
+  reference_text: ""
+  attn_implementation: sdpa
+
+timing:
+  max_speedup: 1.25
+  sample_rate: 24000
+
+lipsync:
+  musetalk_dir: ../MuseTalk
+  musetalk_python: ~/miniconda3/envs/MuseTalk/bin/python
+  version: v15
+  fps: 25
+  bbox_shift: 0                          # no effect in v15
+  use_float16: true
+  batch_size: 8
+  # Blending: "lips" won the comparison (keeps the real beard and chin)
+  parsing_mode: lips                     # jaw | raw | lips | lips_wide
+  extra_margin: 10
+  left_cheek_width: 90
+  right_cheek_width: 90
+  # Face-box stabilisation (rt-dub patch): removes shaking and "breathing" of the mouth
+  smooth_window: 5                       # frames to average the face box over (1 = off)
+  fixed_bbox: true                       # constant box size
+  ffmpeg_path: ""

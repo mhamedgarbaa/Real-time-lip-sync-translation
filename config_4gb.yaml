@@ -1,0 +1,49 @@
+# Profile for a 4 GB GPU (e.g. RTX 3050 laptop). Offline Phase 0 only — not real time.
+#   python scripts/dub_offline.py data/input/test.mp4 --config config_4gb.yaml
+# Stages run one after another and each model is unloaded before the next loads,
+# so only one model is on the GPU at a time.
+
+source_language: ar
+target_language: English
+device: cuda:0
+
+vad:
+  min_silence_ms: 400
+  max_segment_s: 12
+  speech_pad_ms: 80
+
+asr:
+  backend: whisper             # Cohere Transcribe Arabic (2B) won't fit in 4 GB at fp16
+  cohere_model: CohereLabs/cohere-transcribe-arabic-07-2026
+  whisper_model: large-v3-turbo
+  whisper_compute_type: int8_float16   # ~1.5 GB VRAM
+
+translation:
+  # Runs on CPU + system RAM with Ollama, leaving the GPU free:
+  #   ollama pull qwen3:4b   (OpenAI-compatible API on :11434)
+  base_url: http://localhost:11434/v1
+  api_key: ollama
+  model: qwen3:4b
+  no_think_tag: true
+  context_sentences: 3
+  temperature: 0.2
+
+tts:
+  model: Qwen/Qwen3-TTS-12Hz-0.6B-Base   # smaller voice-clone model
+  reference_audio: data/reference/my_voice.wav
+  reference_text: ""
+  attn_implementation: sdpa              # flash-attn isn't worth it on this card
+
+timing:
+  max_speedup: 1.25
+  sample_rate: 24000
+
+lipsync:
+  musetalk_dir: ../MuseTalk
+  musetalk_python: ~/miniconda3/envs/MuseTalk/bin/python
+  version: v15
+  fps: 25
+  bbox_shift: 0
+  use_float16: true
+  batch_size: 2                          # lower if you get CUDA out-of-memory
+  ffmpeg_path: ""

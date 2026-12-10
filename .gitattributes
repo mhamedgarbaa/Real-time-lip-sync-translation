@@ -1,0 +1,7 @@
+# Shell scripts and the MuseTalk patch must keep Linux line endings, even when
+# checked out on Windows, or they fail on the AWS machine.
+*.sh    text eol=lf
+*.patch text eol=lf
+*.py    text eol=lf
+*.yaml  text eol=lf
+*.md    text eol=lf

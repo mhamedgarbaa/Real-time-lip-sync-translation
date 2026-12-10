@@ -1,0 +1,61 @@
+# English speech -> French, on a 4 GB GPU (RTX 3050 laptop). Offline tests only.
+# Change target_language to any Qwen3-TTS language: English, French, German, Spanish,
+# Italian, Portuguese, Russian, Chinese, Japanese, Korean.
+#   python scripts\smoke_test.py --audio data\input\test_15s.mp4 --config config_en.yaml --stages env vad asr translate tts
+# Stages run one after another and each model is unloaded before the next loads,
+# so only one model is on the GPU at a time.
+
+source_language: en
+target_language: French
+device: cuda:0
+
+vad:
+  min_silence_ms: 400
+  max_segment_s: 12
+  speech_pad_ms: 80
+
+asr:
+  backend: whisper             # Whisper handles English (and ~100 other languages)
+  cohere_model: CohereLabs/cohere-transcribe-arabic-07-2026
+  whisper_model: small         # ~460 MB, fine for testing. large-v3-turbo (~1.6 GB) is more accurate
+  whisper_compute_type: int8_float16   # ~1.5 GB VRAM
+
+translation:
+  backend: marian              # marian = small offline model (no Ollama). llm = Qwen3 via Ollama (better)
+  marian_model: ""            # empty = Helsinki-NLP/opus-mt-<source>-<target>
+  # Runs on CPU + system RAM with Ollama, leaving the GPU free:
+  #   ollama pull qwen3:4b   (OpenAI-compatible API on :11434)
+  base_url: http://localhost:11434/v1
+  api_key: ollama
+  model: qwen3:4b
+  no_think_tag: true
+  context_sentences: 3
+  temperature: 0.2
+
+tts:
+  model: Qwen/Qwen3-TTS-12Hz-0.6B-Base   # smaller voice-clone model
+  reference_audio: data/reference/my_voice.wav
+  reference_text: ""
+  attn_implementation: sdpa              # flash-attn isn't worth it on this card
+
+timing:
+  max_speedup: 1.25
+  sample_rate: 24000
+
+lipsync:
+  musetalk_dir: ../MuseTalk
+  musetalk_python: C:/Users/mhame/anaconda3/envs/MuseTalk/python.exe
+  version: v15
+  fps: 25
+  bbox_shift: 0
+  use_float16: true
+  batch_size: 2                          # lower if you get CUDA out-of-memory
+  # Blending (tune with scripts/tune_lipsync.py). bbox_shift has no effect in v15.
+  parsing_mode: lips                     # jaw | raw | lips | lips_wide (lips* keep your real beard)
+  extra_margin: 10                       # how far below the chin the replaced area reaches (px)
+  left_cheek_width: 90
+  right_cheek_width: 90
+  # Face-box stabilisation (rt-dub patch): removes shaking and "breathing" of the mouth
+  smooth_window: 5                       # frames to average the face box over (1 = off)
+  fixed_bbox: true                       # constant box size
+  ffmpeg_path: ""

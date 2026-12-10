@@ -1,0 +1,103 @@
+diff --git a/musetalk/models/unet.py b/musetalk/models/unet.py
+index 575e79a..bc47587 100755
+--- a/musetalk/models/unet.py
++++ b/musetalk/models/unet.py
+@@ -41,11 +41,15 @@ class UNet():
+             self.device = device
+         else:
+             self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+-        weights = torch.load(model_path) if torch.cuda.is_available() else torch.load(model_path, map_location=self.device)
++        # rt-dub patch: load weights into CPU RAM, not straight onto the GPU. The fp32 file is ~3.2 GB,
++        # which overflows a 4 GB GPU before the callers convert it to fp16. Every caller
++        # (scripts/inference.py, scripts/realtime_inference.py, app.py) calls .half() and .to(device)
++        # on unet.model afterwards, so the model is left on the CPU here.
++        weights = torch.load(model_path, map_location="cpu")
+         self.model.load_state_dict(weights)
++        del weights
+         if use_float16:
+             self.model = self.model.half()
+-        self.model.to(self.device)
+     
+ if __name__ == "__main__":
+     unet = UNet()
+diff --git a/musetalk/utils/face_parsing/__init__.py b/musetalk/utils/face_parsing/__init__.py
+index 09c1c02..b09b213 100755
+--- a/musetalk/utils/face_parsing/__init__.py
++++ b/musetalk/utils/face_parsing/__init__.py
+@@ -103,6 +103,15 @@ class FaceParsing():
+                 parsing[(face_region==255) & (~np.isin(parsing, [10]))] = 255         
+                 parsing[np.isin(parsing, [11, 12, 13])] = 255
+                 parsing[np.where(parsing!=255)] = 0
++            elif mode in ("lips", "lips_wide"):
++                # rt-dub patch: replace only the mouth and lips plus a margin, keeping beard, chin
++                # and cheeks from the real frame. The mask comes from the ORIGINAL frame, so the
++                # margin must cover how far the new mouth can open; lips_wide uses a bigger margin.
++                k = 41 if mode == "lips" else 81  # on the 512x512 parsing map
++                lips = np.isin(parsing, [11, 12, 13]).astype(np.uint8) * 255
++                kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k, int(k * 0.8)))
++                lips = cv2.dilate(lips, kernel, iterations=1)
++                parsing = np.where(lips == 255, 255, 0)
+             else:
+                 parsing[np.isin(parsing, [1, 11, 12, 13])] = 255
+                 parsing[np.where(parsing!=255)] = 0
+diff --git a/scripts/inference.py b/scripts/inference.py
+index 428afb9..27f68a8 100644
+--- a/scripts/inference.py
++++ b/scripts/inference.py
+@@ -20,6 +20,39 @@ from musetalk.utils.audio_processor import AudioProcessor
+ from musetalk.utils.utils import get_file_type, get_video_fps, datagen, load_all_model
+ from musetalk.utils.preprocessing import get_landmark_and_bbox, read_imgs, coord_placeholder
+ 
++
++def smooth_coords(coord_list, window, fixed_size, frame_shape):
++    """rt-dub patch: stabilise face boxes over time.
++    window: centred moving average over this many frames (odd, 1 = off) for the box centre/size.
++    fixed_size: use the clip's median box size for every frame, so the mouth isn't rescaled frame to frame.
++    Placeholder boxes (no face found) are left as they are."""
++    idx = [i for i, b in enumerate(coord_list) if b != coord_placeholder]
++    if len(idx) < 2 or (window <= 1 and not fixed_size):
++        return coord_list
++    b = np.array([coord_list[i] for i in idx], dtype=np.float64)
++    cx, cy = (b[:, 0] + b[:, 2]) / 2, (b[:, 1] + b[:, 3]) / 2
++    w, h = b[:, 2] - b[:, 0], b[:, 3] - b[:, 1]
++
++    def ma(v):
++        if window <= 1:
++            return v
++        k = window if window % 2 else window + 1
++        pad = np.pad(v, k // 2, mode="edge")
++        return np.convolve(pad, np.ones(k) / k, mode="valid")
++
++    cx, cy = ma(cx), ma(cy)
++    if fixed_size:
++        w, h = np.full_like(w, np.median(w)), np.full_like(h, np.median(h))
++    else:
++        w, h = ma(w), ma(h)
++    H, W = frame_shape[:2]
++    out = list(coord_list)
++    for j, i in enumerate(idx):
++        x1 = int(round(max(0, cx[j] - w[j] / 2))); y1 = int(round(max(0, cy[j] - h[j] / 2)))
++        x2 = int(round(min(W, cx[j] + w[j] / 2))); y2 = int(round(min(H, cy[j] + h[j] / 2)))
++        out[i] = (x1, y1, x2, y2)
++    return out
++
+ def fast_check_ffmpeg():
+     try:
+         subprocess.run(["ffmpeg", "-version"], capture_output=True, check=True)
+@@ -159,6 +192,7 @@ def main(args):
+                 with open(crop_coord_save_path, 'wb') as f:
+                     pickle.dump(coord_list, f)
+             
++            coord_list = smooth_coords(coord_list, args.smooth_window, args.fixed_bbox, frame_list[0].shape)  # rt-dub
+             print(f"Number of frames: {len(frame_list)}")         
+             
+             # Process each frame
+@@ -266,6 +300,8 @@ if __name__ == "__main__":
+     parser.add_argument("--batch_size", type=int, default=8, help="Batch size for inference")
+     parser.add_argument("--output_vid_name", type=str, default=None, help="Name of output video file")
+     parser.add_argument("--use_saved_coord", action="store_true", help='Use saved coordinates to save time')
++    parser.add_argument("--smooth_window", type=int, default=1, help="rt-dub: smooth face boxes over N frames (1 = off)")
++    parser.add_argument("--fixed_bbox", action="store_true", help="rt-dub: keep the face box size constant")
+     parser.add_argument("--saved_coord", action="store_true", help='Save coordinates for future use')
+     parser.add_argument("--use_float16", action="store_true", help="Use float16 for faster inference")
+     parser.add_argument("--parsing_mode", default='jaw', help="Face blending parsing mode")

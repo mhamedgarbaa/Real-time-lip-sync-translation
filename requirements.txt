@@ -1,0 +1,16 @@
+# Main environment (Python 3.12). MuseTalk runs in its own env, see README.
+# torch + torchaudio: install the CUDA build FIRST (see README), never from plain PyPI on Windows
+transformers>=4.57
+accelerate
+faster-whisper>=1.1
+silero-vad>=5.1
+qwen-tts
+openai>=1.40
+soundfile
+numpy
+pyyaml
+jiwer
+sentencepiece        # for the small offline (Marian) translator
+tqdm
+# optional, recommended for Qwen3-TTS memory use:
+# flash-attn --no-build-isolation
