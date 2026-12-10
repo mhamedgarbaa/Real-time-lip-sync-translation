@@ -82,6 +82,9 @@ Chinese, Japanese, Korean). Check each model's license before commercial use.
 ## Quick start
 
 > Full instructions, including Windows and AWS, are in **[docs/SETUP.md](docs/SETUP.md)**.
+>
+> **No GPU?** Run the whole pipeline free on Kaggle's T4 GPUs with
+> [`kaggle/rt_dub_kaggle.ipynb`](kaggle/rt_dub_kaggle.ipynb): import it into Kaggle, add your clips as a private dataset, Run All.
 
 **Requirements:** an NVIDIA GPU (4 GB for offline tests, 16–24 GB for real time), FFmpeg, Conda, and
 [Ollama](https://ollama.com) if you use Qwen3 for translation.
@@ -131,6 +134,7 @@ python scripts/tune_lipsync.py --config config_en.yaml --presets jaw_default lip
 |---|---|
 | `config_en.yaml` | 4 GB laptop GPU, English → French |
 | `config_16gb.yaml` | Cloud GPU (AWS g6.xlarge / g4dn.xlarge), larger models |
+| `config_kaggle.yaml` | Kaggle free T4 GPUs (used by the Kaggle notebook) |
 | `config_4gb.yaml`, `config.yaml` | Arabic source language (small / large GPU) |
 
 ## Project structure
@@ -146,6 +150,7 @@ scripts/
   setup_musetalk.sh    MuseTalk install + patch + weights
 patches/               rt-dub changes to MuseTalk
 tests/                 tests that run without a GPU
+kaggle/                notebook to run everything free on Kaggle
 docs/SETUP.md          detailed setup: Windows, low-memory GPUs, AWS
 ```
 

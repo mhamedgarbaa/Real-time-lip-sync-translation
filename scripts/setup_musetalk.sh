@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Install MuseTalk 1.5 in its own conda env (it pins torch 2.0.1 + mmcv 2.0.1), Linux / AWS.
 # Run from the rt-dub folder. Clones into ../MuseTalk (matches the configs). Safe to re-run.
+# Without conda (Kaggle, Colab): MUSETALK_VENV=/path/to/venv bash scripts/setup_musetalk.sh
 #
 # Includes every fix found while testing on Windows:
 #  - pinned MuseTalk version + rt-dub patch (patches/musetalk_rtdub.patch):
@@ -27,9 +28,18 @@ else
   echo "rt-dub patch already applied"
 fi
 
-eval "$(conda shell.bash hook)"
-conda env list | grep -q '^MuseTalk ' || conda create -y -q -n MuseTalk python=3.10
-conda activate MuseTalk
+if [ -n "${MUSETALK_VENV:-}" ]; then
+  # No conda (e.g. Kaggle, Colab): a Python 3.10 virtualenv made with uv.
+  command -v uv >/dev/null || pip install -q uv
+  [ -x "$MUSETALK_VENV/bin/python" ] || uv venv --python 3.10 --seed "$MUSETALK_VENV"
+  export VIRTUAL_ENV="$MUSETALK_VENV"
+  export PATH="$MUSETALK_VENV/bin:$PATH"
+  echo "Using virtualenv $MUSETALK_VENV"
+else
+  eval "$(conda shell.bash hook)"
+  conda env list | grep -q '^MuseTalk ' || conda create -y -q -n MuseTalk python=3.10
+  conda activate MuseTalk
+fi
 
 pip install -q torch==2.0.1 torchvision==0.15.2 torchaudio==2.0.2 --index-url https://download.pytorch.org/whl/cu118
 pip install -q --upgrade pip "setuptools<70" wheel

@@ -38,6 +38,8 @@ config.yaml        24 GB GPU, Arabic -> English
 config_4gb.yaml    RTX 3050 4 GB laptop, Arabic source
 config_en.yaml     RTX 3050 4 GB laptop, English -> French   <- use this for current tests
 config_16gb.yaml   AWS g4dn.xlarge (T4 16 GB) / g6.xlarge (L4 24 GB)
+config_kaggle.yaml Kaggle 2x T4 (free)        <- current cloud target
+kaggle/rt_dub_kaggle.ipynb  Run All notebook for Kaggle
 rtdub/
   common.py     config loading, ffmpeg helpers, Timer, free_gpu()
   vad.py        Silero VAD -> Segment(start, end, audio, text, translation)
@@ -86,6 +88,12 @@ data/reference/my_voice.wav   12 s voice-clone sample (24 kHz mono)
   Live mode will need a causal filter (One-Euro) instead of the centred window (+80 ms otherwise).
 - AWS: setup_aws.sh + setup_musetalk.sh include all of the above; not yet run on an instance.
   Quota request for G/VT on-demand (8 vCPU) pending in **eu-north-1 (Stockholm)** — use that region.
+- **AWS blocked:** account is on the AWS *Free plan*, which doesn't allow GPU instances (g6.xlarge
+  "not eligible"); upgrading = card charged after credits. User has no budget → **using Kaggle instead**:
+  `kaggle/rt_dub_kaggle.ipynb` + `config_kaggle.yaml` (2× T4 16 GB, ~30 GPU h/week, free). Repo cloned to
+  /tmp/rt-dub, MuseTalk in /tmp/MuseTalk with a uv venv (`MUSETALK_VENV=/tmp/musetalk-venv`), Ollama on
+  GPU 1 (falls back to Marian), Qwen3-TTS in float32 (T4 has no bf16; `tts.dtype`). Not yet run on Kaggle.
+  Free GPUs can't host a live meeting stream → real-time needs paid GPU / startup credits later.
 - Ideas queued: colour-match the mouth, head-turn fallback, GFPGAN on mouth only, 1080p input,
   per-person MuseTalk fine-tune (training needs ~32 GB at batch 8 → try g6e.xlarge 48 GB).
 

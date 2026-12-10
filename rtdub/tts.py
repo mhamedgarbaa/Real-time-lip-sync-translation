@@ -17,8 +17,11 @@ class VoiceCloneTTS:
 
         t = cfg["tts"]
         self.language = cfg["target_language"]
+        # bfloat16 needs an Ampere-or-newer GPU (RTX 30xx, A10, L4). On older ones such as the
+        # T4 (Kaggle, Colab), set tts.dtype: float32 (float16 can produce noise or silence).
+        dtype = getattr(torch, t.get("dtype", "bfloat16"))
         self.model = Qwen3TTSModel.from_pretrained(
-            t["model"], device_map=cfg["device"], dtype=torch.bfloat16,
+            t["model"], device_map=cfg["device"], dtype=dtype,
             attn_implementation=t["attn_implementation"],
         )
         ref_text = (t.get("reference_text") or "").strip()
