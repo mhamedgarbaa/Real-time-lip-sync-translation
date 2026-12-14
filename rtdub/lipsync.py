@@ -97,7 +97,9 @@ def musetalk(video: Path, audio: Path, out_dir: Path, cfg: dict) -> Path:
     tail: deque[str] = deque(maxlen=25)
     # UTF-8 output: MuseTalk prints non-ASCII characters, which crash on Windows' default
     # console encoding when stdout is a pipe.
-    env = {**os.environ, "PYTHONIOENCODING": "utf-8", "PYTHONUTF8": "1"}
+    env = {**os.environ, "PYTHONIOENCODING": "utf-8", "PYTHONUTF8": "1",
+           # Jupyter/Kaggle set MPLBACKEND to an inline backend that MuseTalk's env doesn't have
+           "MPLBACKEND": "Agg"}
     proc = subprocess.Popen(cmd, cwd=mt_dir, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                             text=True, encoding="utf-8", errors="replace", env=env)
     for line in proc.stdout:

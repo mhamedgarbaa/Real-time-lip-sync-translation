@@ -22,17 +22,37 @@ LANG_NAMES = {"ar": "Arabic", "en": "English", "fr": "French", "es": "Spanish", 
 
 
 class Translator:
+    """LLM translator. Talks to Ollama through its native API (where thinking can really be
+    switched off), or to any OpenAI-compatible server such as vLLM."""
+
     def __init__(self, cfg: dict):
         t = cfg["translation"]
-        self.client = OpenAI(base_url=t["base_url"], api_key=t["api_key"])
+        self.base_url = t["base_url"].rstrip("/")
+        # Ollama: native /api/chat with think=false. Newer Ollama versions ignore the "/no_think"
+        # prompt tag on the OpenAI endpoint, and Qwen3 then spends all its tokens thinking.
+        self.ollama = t.get("api") == "ollama" or ":11434" in self.base_url
+        if not self.ollama:
+            self.client = OpenAI(base_url=self.base_url, api_key=t["api_key"])
         self.model = t["model"]
         self.temperature = t["temperature"]
         self.n_ctx = t["context_sentences"]
         src = cfg["source_language"]
         self.system = SYSTEM.format(src=LANG_NAMES.get(src, src), tgt=cfg["target_language"])
-        if t.get("no_think_tag"):  # Qwen3 on Ollama/llama.cpp: disable thinking via prompt tag
+        if t.get("no_think_tag") and not self.ollama:  # vLLM/llama.cpp: prompt-tag fallback
             self.system += " /no_think"
         self.history: list[tuple[str, str]] = []
+
+    def _ollama_chat(self, msgs: list[dict]) -> str:
+        import json
+        import urllib.request
+
+        url = self.base_url.removesuffix("/v1") + "/api/chat"
+        body = {"model": self.model, "messages": msgs, "stream": False, "think": False,
+                "options": {"temperature": self.temperature, "num_predict": 512}}
+        req = urllib.request.Request(url, data=json.dumps(body).encode(),
+                                     headers={"Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=300) as r:
+            return json.loads(r.read())["message"].get("content") or ""
 
     def __call__(self, text: str) -> str:
         if not text.strip():
@@ -41,13 +61,18 @@ class Translator:
         for src, tgt in self.history[-self.n_ctx:]:
             msgs += [{"role": "user", "content": src}, {"role": "assistant", "content": tgt}]
         msgs.append({"role": "user", "content": text})
-        resp = self.client.chat.completions.create(
-            model=self.model, messages=msgs, temperature=self.temperature, max_tokens=256,
-            # Qwen3: turn off "thinking" for low latency (ignored by other models)
-            extra_body={"chat_template_kwargs": {"enable_thinking": False}},
-        )
-        out = resp.choices[0].message.content or ""
+        if self.ollama:
+            out = self._ollama_chat(msgs)
+        else:
+            resp = self.client.chat.completions.create(
+                model=self.model, messages=msgs, temperature=self.temperature, max_tokens=512,
+                # Qwen3 on vLLM: turn off "thinking" (ignored by other models)
+                extra_body={"chat_template_kwargs": {"enable_thinking": False}},
+            )
+            out = resp.choices[0].message.content or ""
         out = re.sub(r"<think>.*?</think>", "", out, flags=re.S).strip()
+        if not out:
+            raise RuntimeError(f"The translation model ({self.model}) returned an empty answer for: {text[:80]!r}")
         self.history.append((text, out))
         return out
 
